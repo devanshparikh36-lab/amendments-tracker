@@ -228,6 +228,45 @@ jobs:
         continue-on-error: true
         run: python cli.py forget
 
+      # Everything above has finished writing, so tell the site to drop its cached reads.
+      #
+      # Without this the site waits for a TTL to lapse before it shows today's run, and that TTL is also what
+      # decides how often Neon is woken -- one number answering two questions that pull opposite ways. This
+      # is what lets the TTL be long: collection knows when the data changed, so freshness follows the event
+      # instead of a timer, and the database stays asleep in between.
+      #
+      # continue-on-error, and deliberately: a site that cannot be reached must not turn a successful
+      # collection into a failed workflow. The cost of a missed purge is a stale masthead until the TTL
+      # lapses, which is exactly where we were before this existed -- so the failure mode is the old
+      # behaviour, not a broken one. It still warns, because a purge that silently stops working would make
+      # the long TTL a liability rather than a saving.
+      - name: Purge the site's query cache
+        if: always() && (github.event.inputs.command || 'run') == 'run'
+        continue-on-error: true
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          REVALIDATE_KEY: ${{ secrets.REVALIDATE_KEY }}
+        run: |
+          if [ -z "$REVALIDATE_KEY" ] || [ -z "$SITE_URL" ]; then
+            echo "REVALIDATE_KEY or SITE_URL is unset, so nothing was purged."
+            echo "The site will catch up when its cache TTL lapses. Set both under"
+            echo "Settings > Secrets and variables > Actions to make this immediate."
+            exit 0
+          fi
+          code=$(curl -sS --max-time 30 -o /tmp/purge.json -w '%{http_code}' \
+                   -X POST -H "x-revalidate-key: $REVALIDATE_KEY" \
+                   "${SITE_URL%/}/api/revalidate" || echo "000")
+          echo "HTTP $code"
+          cat /tmp/purge.json 2>/dev/null || true
+          echo
+          # 404 is what a wrong or unset key returns, by design -- the route refuses to confirm it exists.
+          # Worth calling out separately, because it reads like a missing deploy and is usually a bad secret.
+          if [ "$code" = "404" ]; then
+            echo "::warning::Purge refused (404). Either the key does not match REVALIDATE_KEY on the site, or this deploy predates the route."
+          elif [ "$code" != "200" ]; then
+            echo "::warning::Purge did not succeed (HTTP $code). The site stays on its cache TTL until the next run."
+          fi
+
       # Reported last and loudly, because the steps above are allowed to fail quietly and a backlog that
       # never shrinks is the failure this whole block exists to end.
       - name: Report what is still queued

@@ -101,5 +101,24 @@ export default async () => {
 // was not before, because the caching fix means the pages worth warming are served from the CDN and never
 // reach a function: what is left is the occasional slow first load after a quiet spell.
 //
-// Thirty minutes rather than hourly so that a database which has died is still noticed within half an hour.
-export const config = { schedule: "*/30 * * * *" };
+// Every six hours, down from every thirty minutes on 26 Nov 2026, because the half-hourly schedule was the
+// largest predictable consumer of the Neon allowance and was buying almost nothing.
+//
+// The arithmetic that forced it. Neon's free plan suspends after five minutes idle and that timeout is not
+// configurable below the Scale plan, so one query costs a five-minute wake whatever it asks for. At the old
+// schedule: 48 pings a day x 5 minutes = 4 hours awake a day = 120 hours a month. With compute pinned at
+// 0.25 CU that is 30 CU-hours against a 100 CU-hour allowance -- thirty per cent of the database budget
+// spent running `SELECT 1` on a site nobody was visiting. At six hours it is 4 pings a day, 20 minutes, and
+// roughly 2.5 CU-hours a month.
+//
+// What is given up is only detection latency, and less than it appears. This stopped keeping the database
+// warm the moment the interval went past five minutes -- the note above says so -- so it has been a
+// liveness check and nothing else for some time. Collection runs once a day and fails loudly if the
+// database is unreachable, which is the signal that actually matters; this is a second opinion between
+// those runs. Six hours still catches a dead database well inside a day.
+//
+// Do not reach for "delete it entirely" without replacing the signal. The tempting version is to check Neon
+// through its API from the storage workflow, which costs nothing and does not wake the compute -- but it
+// answers "is the project suspended", not "can this application connect and query", and those came apart
+// once already when the allowance ran out and the API still reported the project healthy.
+export const config = { schedule: "0 */6 * * *" };

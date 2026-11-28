@@ -1049,7 +1049,27 @@ export async function recentEffects(limit = 50) {
  * between a cheap crawl and most of the saving given back -- for freshness nobody asked for on a number
  * that moves once a day.
  */
-const HEADER_STAMP_SECONDS = 3600;
+/* Raised from a hard-coded 3600 to a tunable six hours on 26 Nov 2026, and made an environment variable so
+ * the next adjustment costs nothing.
+ *
+ * Why it mattered more than its size suggests: this query lives in the root layout, so it runs on the way to
+ * every page on the site. At an hour it set a floor under how often Neon is woken that no other setting
+ * could lift -- raising QUERY_CACHE_SECONDS does nothing here, because this is one of the call sites that
+ * names its own TTL and is therefore exempt from that default by design. Anyone tuning the cache from the
+ * outside would have changed the environment variable, watched the database keep waking hourly, and had no
+ * way to see why.
+ *
+ * What it costs: the masthead's "Last checked" time can now lag the collection run by up to six hours. A
+ * reader arriving at nine in the morning may see yesterday's run rather than today's 07:00 one, which is a
+ * real regression on the site's main freshness signal and the reason this is tunable rather than simply
+ * larger. Set HEADER_STAMP_SECONDS=3600 to put it back; no deploy needed.
+ *
+ * The version that gives up nothing: every cached query here is tagged "db" (see db/index.ts), so one
+ * revalidateTag("db") after collection would purge the lot. With that endpoint in place this could go to a
+ * day and the stamp would still be correct within a minute of the run finishing. That is the right end
+ * state and this is the cheap step toward it.
+ */
+const HEADER_STAMP_SECONDS = Number(process.env.HEADER_STAMP_SECONDS ?? 21600);
 
 export async function lastRevised(): Promise<{ checked: string | null; added: string | null }> {
   const rows = await query<{ checked: string | null; added: string | null }>(
