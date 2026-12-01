@@ -10,8 +10,12 @@ import { getDocument } from "@/lib/queries";
 import { documentPageUrl } from "@/lib/source";
 
 // A notification does not change after it is published. What can change is our tagging of it, which happens
-// during collection, so an hour is generous and still far fresher than the document itself will ever be.
-export const revalidate = 3600;
+// during collection, so a day is generous and still far fresher than the document itself will ever be.
+//
+// Raised from 3600 on 1 Dec 2026, and this is the route where that matters most: there are roughly 8,000 of
+// these pages, so an hourly TTL means a crawler walking them can force 8,000 re-renders an hour, each with
+// its queries behind it. That is the single largest thing an uninvited visitor can spend on this site.
+export const revalidate = 86400;
 
 /* Prerender the recent ones, render the rest on demand and keep them.
  *

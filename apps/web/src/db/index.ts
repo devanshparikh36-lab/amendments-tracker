@@ -53,7 +53,33 @@ export { schema };
  * LIVE_SECONDS explicitly -- the status page, the admin console, a reader's own saved state -- and are
  * unaffected by this default, as are the 14 call sites that name their own.
  */
-const CACHE_SECONDS = Number(process.env.QUERY_CACHE_SECONDS ?? 3600);
+/* A day, raised from an hour on 1 Dec 2026, and the default matters as much as the value.
+ *
+ * This number is not only how long a query result is reused. Next takes the SHORTEST revalidate anywhere in
+ * a route's tree, and the TTL on a cached read counts, so this is also a ceiling on every cached page on the
+ * site. The note above records that being discovered at 600; it was then raised to 3600 and the same thing
+ * happened again at 3600. On 1 Dec the five routes that declare `revalidate` were raised to 86400 and the
+ * build still emitted 101 pages at 3600 -- because this line, not those five, was the ceiling.
+ *
+ * So it is written as a default rather than left to QUERY_CACHE_SECONDS. An environment variable that is not
+ * set is 3600, and it was not set: the Netlify project carried six variables and this was not among them.
+ * Tuning from outside is still possible and still free; what is not acceptable is a ceiling that silently
+ * reverts to an hour because nobody set a variable.
+ *
+ * Why a day is safe. Collection runs once, at 07:00, and is the only thing that changes any of this. It calls
+ * /api/revalidate when it finishes, which drops every entry tagged "db" -- so freshness comes from the event
+ * and this TTL is a backstop for the case where that call fails. It fails loudly: the workflow step emits a
+ * warning rather than passing quietly.
+ *
+ * Why it is worth it. The TTL decides what a crawl costs. Roughly 12,400 cached pages, one full re-render per
+ * page per TTL, each with its queries behind it: at an hour a crawler can force twenty-four times the work it
+ * can force at a day. On 17 November one crawl spent 8.1 GB-hours, a third of the month's compute, and
+ * emptied the account for the second time.
+ *
+ * Set QUERY_CACHE_SECONDS to tighten it -- 21600 bounds a failed purge to six hours -- at twenty-four times
+ * the crawl exposure. That is the trade, and it is now an explicit one.
+ */
+const CACHE_SECONDS = Number(process.env.QUERY_CACHE_SECONDS ?? 86400);
 
 async function runQuery<T>(text: string, params: unknown[]): Promise<T[]> {
   const started = Date.now();

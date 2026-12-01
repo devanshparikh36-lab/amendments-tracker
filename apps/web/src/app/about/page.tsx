@@ -12,7 +12,8 @@ export const metadata = {
     "What this site is, where its text comes from, why amendments are shown as references and never applied, and how current any of it is.",
 };
 
-export const revalidate = 3600;
+// A day. This page is prose plus a couple of counts; it changes when the code changes, which is a deploy.
+export const revalidate = 86400;
 
 export default async function AboutPage() {
   // Live, because the alternative is writing "195 instruments" into prose and having it quietly rot. If the

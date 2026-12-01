@@ -27,7 +27,11 @@ import { ReadingView, readingMetadata } from "../_reading";
  * they are rare, they are not in the sitemap, and nothing crawls them.
  */
 
-export const revalidate = 3600;
+// A day, raised from an hour on 1 Dec 2026. Provision text changes only when collection records a new
+// version, which is once a day at most -- and amendments are shown as references here, never applied to the
+// text, so most collection runs change nothing on this page at all. With roughly 4,400 provisions, the TTL
+// is what decides whether a crawl of them costs one render each or twenty-four.
+export const revalidate = 86400;
 
 /* Nothing prerendered at build, everything cached on first request.
  *

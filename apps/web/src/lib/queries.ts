@@ -1059,17 +1059,19 @@ export async function recentEffects(limit = 50) {
  * outside would have changed the environment variable, watched the database keep waking hourly, and had no
  * way to see why.
  *
- * What it costs: the masthead's "Last checked" time can now lag the collection run by up to six hours. A
- * reader arriving at nine in the morning may see yesterday's run rather than today's 07:00 one, which is a
- * real regression on the site's main freshness signal and the reason this is tunable rather than simply
- * larger. Set HEADER_STAMP_SECONDS=3600 to put it back; no deploy needed.
+ * Set to a day on 1 Dec 2026, in the same change that added /api/revalidate. On its own a day would be a
+ * real regression on the site's main freshness signal -- the masthead could show yesterday's run to a reader
+ * arriving in the morning -- so the two belong together and neither should be kept without the other.
+ * Collection calls that endpoint when it finishes, revalidateTag("db") drops this entry with the rest, and
+ * the stamp is correct within a minute of the run. The TTL is the backstop for a failed purge, which the
+ * workflow reports as a warning rather than swallowing.
  *
- * The version that gives up nothing: every cached query here is tagged "db" (see db/index.ts), so one
- * revalidateTag("db") after collection would purge the lot. With that endpoint in place this could go to a
- * day and the stamp would still be correct within a minute of the run finishing. That is the right end
- * state and this is the cheap step toward it.
+ * It stays an environment variable so the backstop can be tightened without a deploy: HEADER_STAMP_SECONDS
+ * =21600 bounds a failed purge to six hours. Note that this is a ceiling on the routes that render the
+ * layout, in the same way db/index.ts's CACHE_SECONDS is -- lowering it lowers theirs, which is the
+ * mechanism that quietly defeated two earlier attempts to raise these numbers.
  */
-const HEADER_STAMP_SECONDS = Number(process.env.HEADER_STAMP_SECONDS ?? 21600);
+const HEADER_STAMP_SECONDS = Number(process.env.HEADER_STAMP_SECONDS ?? 86400);
 
 export async function lastRevised(): Promise<{ checked: string | null; added: string | null }> {
   const rows = await query<{ checked: string | null; added: string | null }>(

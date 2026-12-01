@@ -123,7 +123,26 @@ export const viewport: Viewport = {
  * Pages that genuinely need per-request rendering still get it: reading searchParams makes a route dynamic
  * on its own, which is most of them here, and that is the right reason rather than a blanket setting.
  */
-export const revalidate = 3600;
+/* A day, raised from an hour on 1 Dec 2026. This one matters more than the four other routes that declare
+ * the same number, because Next takes the SHORTEST revalidate anywhere in a route's tree -- so while this
+ * said 3600, every cached page under it was capped at 3600 whatever it declared for itself. That is the
+ * exact failure already recorded beside HEADER_STAMP_SECONDS in lib/queries.ts, where provision pages came
+ * back ttl=595 because this file and the query cache both said 600 and nobody had noticed the ceiling.
+ *
+ * Why a day is the right number: collection runs once, at 07:00. Everything cached below here is statutory
+ * text and filed documents, which change when that run changes them and at no other time. An hour was asking
+ * for a rebuild twenty-four times between two events that could alter the answer.
+ *
+ * What that is worth: it sets what a crawl costs. A crawler walking roughly 8,000 document pages and 4,400
+ * provisions triggers one full re-render per page per TTL, each with its queries behind it -- so at an hour
+ * the same crawl costs twenty-four times what it costs at a day. On 17 November a single crawl spent 8.1
+ * GB-hours, a third of the month's compute, and emptied the account.
+ *
+ * Freshness is not what pays for this. The pipeline calls /api/revalidate when collection finishes, which
+ * drops the cached reads, so the TTL is a backstop rather than the mechanism. The listing pages that would
+ * show a new document first -- /, /documents, /browse -- are dynamic and never cached at all.
+ */
+export const revalidate = 86400;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Shown small, in the header: when the collection last checked the regulators' sites.
