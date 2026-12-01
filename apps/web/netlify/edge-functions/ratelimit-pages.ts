@@ -30,7 +30,26 @@
 export default async (_request: Request, context: { next: () => Promise<Response> }) => context.next();
 
 export const config = {
-  path: ["/browse", "/browse/*", "/documents", "/documents/*", "/definitions", "/compare/*"],
+  // Every uncached page, taken from the build output rather than guessed. The build marks a route ƒ when it
+  // reads searchParams, cookies or headers, and every ƒ route costs a function on every single request --
+  // so the list below is "what a crawler can spend money on", which is the only list worth guarding.
+  //
+  // "/" and the two search pages were missing from the first version of this file and are the reason it is
+  // being edited before it has ever shipped. The homepage is the single most requested address on any site,
+  // and /find and /search run full-text queries over arbitrary input, which is both the most expensive shape
+  // here and the easiest for a crawler to generate endlessly. Leaving them out would have guarded the Acts
+  // while the front door and the search box stayed open.
+  path: [
+    "/",
+    "/browse",
+    "/browse/*",
+    "/documents",
+    "/documents/*",
+    "/definitions",
+    "/compare/*",
+    "/find",
+    "/search",
+  ],
 
   rateLimit: {
     // 120 a minute per address. Sized from the prefetch burst above, not from page views: one reader
