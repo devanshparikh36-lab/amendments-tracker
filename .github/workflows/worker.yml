@@ -51,6 +51,10 @@ on:
       limit:
         description: "Max jobs to process (run/work)"
         default: "500"
+      force:
+        description: "Collect even if a collection already succeeded today"
+        default: false
+        type: boolean
 
 concurrency:
   group: worker
@@ -63,10 +67,34 @@ jobs:
   # question -- has a collection already succeeded today? -- and nothing else. No checkout, no requirements,
   # no Playwright: about twenty seconds, against the 75-154 minutes a real run takes.
   #
-  # Only a scheduled run can be skipped. A workflow_dispatch always proceeds, whether it came from the
-  # Cloudflare Worker or from a person pressing the button, because the point of pressing it is to make it
-  # run now. That also means this guard cannot strand collection: if the external trigger fires, it is a
-  # dispatch and is never second-guessed.
+  # Dispatches are checked too, since 3 Dec 2026. They were not, and the reasoning was that a dispatch comes
+  # either from the external trigger or from a person pressing the button, and the point of pressing it is to
+  # make it run now.
+  #
+  # What that missed is the case where both triggers fire. On 3 Dec GitHub delivered the fallback cron at
+  # 22:56 UTC the previous evening and the external trigger dispatched at 01:30 UTC as usual. The cron run
+  # was checked, found no collection yet that IST day, and collected for ninety minutes. The dispatch was not
+  # checked, so it collected for another eighty. Two full passes over twelve regulators, and two digests --
+  # the owner noticed because one arrived at 05:56 IST instead of the usual morning slot.
+  #
+  # A duplicate pass is not free. Each one holds Neon open for the length of the run, and at the pinned
+  # 0.25 CU a second ninety-minute pass is about 0.375 CU-hours a day, or 11 a month against an allowance of
+  # 100. The note below this one still says "proceeding costs, at worst, a duplicate run" -- that was written
+  # before anyone had measured what a duplicate run costs.
+  #
+  # A person can still force one: `force: true` on the dispatch skips the check entirely. The external
+  # trigger sends no inputs, so it gets the check by default, which is the right way round -- the automated
+  # caller is the one that cannot tell whether it is duplicating anything.
+  #
+  # This still cannot strand collection. The check fails towards doing the work when the database will not
+  # answer (see the note on the query), and the condition it tests is a collection that *succeeded* today --
+  # so a run that died early leaves no success behind it and the next trigger collects.
+  #
+  # One case it does accept: a pass where some adapters succeeded and others failed counts as "collection
+  # happened", so the second trigger skips and those adapters are not retried until tomorrow. That is
+  # deliberate rather than overlooked. The adapters re-walk whole listings and dedupe, so a day collected in
+  # part is made whole by the next run rather than lost, and spending a second ninety-minute pass to retry two
+  # regulators is the wrong trade now that the cost of one is known.
   decide:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -80,14 +108,17 @@ jobs:
       # setup-python rather than the runner's own python3. The system interpreter on Ubuntu 24.04 is
       # externally managed (PEP 668) and `pip install` into it fails outright; this gives a clean
       # interpreter where it just works, for about five seconds.
+      # `force` is only ever set by a person, so a missing input means "check it". A scheduled run carries no
+      # inputs at all and `github.event.inputs.force` is then the empty string, which is not 'true' -- so this
+      # one expression covers the schedule and the unforced dispatch without naming either.
       - uses: actions/setup-python@v5
-        if: github.event_name == 'schedule'
+        if: github.event.inputs.force != 'true'
         with:
           python-version: "3.12"
 
       - name: Has today's collection already happened?
         id: check
-        if: github.event_name == 'schedule'
+        if: github.event.inputs.force != 'true'
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: |
@@ -302,9 +333,16 @@ jobs:
   # job is named so the run page says which of the two happened at a glance. It stays red every morning
   # until the trigger is fixed, which for an alarm is the correct behaviour rather than a flaw.
   #
-  # It cannot fire spuriously: it runs only on the scheduled path, and only when `decide` found no
-  # collection for today -- that is, only when the 07:00 dispatch demonstrably did not happen. A working
-  # trigger skips this job entirely, as does any workflow_dispatch.
+  # It was claimed here that this cannot fire spuriously, on the grounds that it runs only when `decide`
+  # found no collection for today. That claim was wrong and the job proved it on 3 Dec 2026: GitHub delivered
+  # the fallback cron at 22:56 UTC, which is 04:26 IST the next morning -- two and a half hours BEFORE the
+  # 07:00 IST dispatch was due. There was no collection yet because it was not time for one. The alarm fired
+  # anyway and the run went red, announcing that a trigger had failed when it had not yet had its turn.
+  #
+  # "No collection today" only means the trigger is missing once the trigger's own window has passed. So the
+  # step below now checks the clock before it accuses anything, and says nothing when the cron has simply
+  # arrived early. A false alarm every morning is worse than no alarm: it is how a red run stops being read,
+  # and this repository already has a genuinely failing collector step for it to hide behind.
   trigger-missing:
     needs: [decide, run]
     if: always() && github.event_name == 'schedule' && needs.decide.outputs.proceed == 'true'
@@ -313,6 +351,22 @@ jobs:
     steps:
       - name: The 07:00 trigger did not fire
         run: |
+          # "Nothing collected today" only accuses the trigger once the trigger is actually overdue. The
+          # dispatch is due at 01:30 UTC, and GitHub delivers this fallback cron anywhere from the previous
+          # evening to the following afternoon -- on 3 Dec it arrived at 22:56 UTC, hours before the dispatch
+          # it was about to declare missing.
+          #
+          # So the alarm speaks only between 03:00 and 18:00 UTC: after the dispatch's slot plus ninety
+          # minutes of grace, and before the window where the cron starts arriving early for the next IST day.
+          # Outside that, nothing can be concluded and the job says so and stays green.
+          #
+          # 10# on each field, because `date -u +%H` gives 08 and 09 and bash reads a leading zero as octal --
+          # which would make this fail for exactly two hours of the day and look like a flake.
+          now=$(( 10#$(date -u +%H) * 60 + 10#$(date -u +%M) ))
+          if [ "$now" -lt 180 ] || [ "$now" -ge 1080 ]; then
+            echo "::notice title=Fallback cron arrived outside the window::It is $(date -u +%H:%M) UTC. The 01:30 dispatch is either not yet due or already queued for the next IST day, so nothing can be concluded about the trigger. This run collected instead, and the dispatch will find today's collection done and skip it."
+            exit 0
+          fi
           echo "::error title=The 07:00 trigger did not fire::Collection ran from the fallback cron instead, hours late. Today's mail will arrive in the afternoon."
           cat >&2 <<'TXT'
 
