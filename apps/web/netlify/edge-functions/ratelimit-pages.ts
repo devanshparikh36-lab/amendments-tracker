@@ -39,17 +39,28 @@ export const config = {
   // and /find and /search run full-text queries over arbitrary input, which is both the most expensive shape
   // here and the easiest for a crawler to generate endlessly. Leaving them out would have guarded the Acts
   // while the front door and the search box stayed open.
-  path: [
-    "/",
-    "/browse",
-    "/browse/*",
-    "/documents",
-    "/documents/*",
-    "/definitions",
-    "/compare/*",
-    "/find",
-    "/search",
-  ],
+  // UNCACHED ROUTES ONLY. An edge function must never cover a route the CDN caches, and the two wildcards
+  // that used to be here -- "/browse/*" and "/documents/*" -- covered every cached page on the site.
+  //
+  // Netlify's own documentation is unambiguous and was not read before this shipped: "the durable directive
+  // has no effect on responses from Netlify Edge Functions", and without both a `cache: "manual"` config and
+  // cache headers, every request to an edge function invokes it for a fresh response. This file has neither.
+  // So putting it in front of /browse/* and /documents/* did not add a cheap guard to cached pages; it
+  // stopped them being cached at all.
+  //
+  // The cost was immediate and large. It shipped on 1 Dec 2026 in the same deploy that raised the cache TTL
+  // to a day, which was supposed to cut what a crawl costs by twenty-four times. Instead roughly 12,400
+  // pages that had been answering from the CDN at ttl=86369 went back to rendering per request, and the
+  // account's 300 credits -- a full month's allowance -- were gone in ten days against a single deploy.
+  //
+  // What is left here is every route the build marks ƒ, and nothing else. They are uncached by their own
+  // nature, so an edge function in front of them removes no caching: there is none to remove.
+  //
+  // "/browse/[slug]" loses its guard by this change, because "/browse" alone does not match it and
+  // "/browse/*" cannot be used. That is 49 addresses, one per instrument -- a bounded space a crawler can
+  // exhaust in 49 requests -- so it is the right thing to give up. The unbounded spaces, which are the ones
+  // worth guarding, are the query strings on the routes below, and they are all still covered.
+  path: ["/", "/browse", "/documents", "/definitions", "/compare/*", "/find", "/search"],
 
   rateLimit: {
     // 120 a minute per address. Sized from the prefetch burst above, not from page views: one reader
