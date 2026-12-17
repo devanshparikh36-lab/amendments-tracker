@@ -6,6 +6,7 @@ import re
 from datetime import date
 
 from .. import http
+from ..browser import session
 from ..instruments import FEMA_MD_TITLE_PATTERNS
 from .base import Adapter, DiscoveredDocument, FetchedAttachment, FetchedDocument, SeedResult
 from .rbi_common import RBI_BASE, RBI_HOME, canonical, extract_detail, filename_from_url, parse_listing, updated_as_on
@@ -29,12 +30,28 @@ def md_detail_url(rbi_md_id: int) -> str:
 class RbiMasterDirections(Adapter):
     name = "rbi_master_directions"
     regulator_code = "RBI"
-    # Files only: discovery still uses plain HTTP. See RBI_HOME in rbi_common.
+    # The browser is used for discovery here, not only for files. The note in rbi_common -- "listing pages
+    # may be fetched plainly but files must come through the browser session" -- stopped being true for this
+    # one page some time before 10 Dec 2026, and this adapter failed every run for a week because of it.
+    #
+    # Two symptoms, one cause. On most days the listing came back with 3 or 4 Master Directions against a
+    # median of 18, which the adapter's own health check caught and refused rather than storing a library
+    # that had quietly lost three quarters of its contents. On 16 Dec it was blunter: HTTP 418 from
+    # BS_ViewMasDirections.aspx. Both are Imperva deciding a scripted client is not welcome, and a truncated
+    # 200 is the more dangerous of the two because nothing about it looks like a refusal.
+    #
+    # needs_browser was already True and browser_home already RBI_HOME, so the session was being started for
+    # this adapter and then not used for the one request that most needed it.
+    #
+    # rbi_apdir and rbi_fema_notifications still discover over plain HTTP and still mostly succeed -- they
+    # took the same 418 on 16 Dec but recover on their own. If either starts failing daily the way this one
+    # did, this is the change to make there too; it is left alone for now rather than altering two working
+    # adapters that cannot be tested from here.
     needs_browser = True
     browser_home = RBI_HOME
 
     def discover(self, *, since_year: int | None = None) -> list[DiscoveredDocument]:
-        html = http.get_text(LISTING_URL)
+        html = session(RBI_HOME).get_text(LISTING_URL)
         out: dict[str, DiscoveredDocument] = {}
         for row in parse_listing(html, DETAIL_PATTERN):
             title = re.sub(r"\s*\(Supersedes.*$", "", row.title).strip()
