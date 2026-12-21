@@ -9,12 +9,24 @@ import { query } from "@/db";
 import { getDocument } from "@/lib/queries";
 import { documentPageUrl } from "@/lib/source";
 
-// A notification does not change after it is published. What can change is our tagging of it, which happens
-// during collection, so a day is generous and still far fresher than the document itself will ever be.
+// A day. A notification does not change after it is published; only our tagging of it can, during
+// collection. So this number is not a freshness setting, it is the price list for a crawl: there are 8,157
+// of these pages, only the 100 most recent are built ahead of time, and every other one is rendered by a
+// function on first request and again each time this TTL lapses.
 //
-// Raised from 3600 on 1 Dec 2026, and this is the route where that matters most: there are roughly 8,000 of
-// these pages, so an hourly TTL means a crawler walking them can force 8,000 re-renders an hour, each with
-// its queries behind it. That is the single largest thing an uninvited visitor can spend on this site.
+// DO NOT raise it above 86400 here. It was tried on 21 Dec 2026 -- set to 2592000 on exactly that reasoning
+// -- and the build still emitted 86400 for all 107 cached routes. 86400 is a site-wide ceiling, not this
+// route's choice: Next takes the SHORTEST revalidate anywhere in a route's tree, HEADER_STAMP_SECONDS in
+// lib/queries.ts is 86400, and the query it guards is in the ROOT LAYOUT, so it runs on the way to every
+// page on the site. Nothing here can outlive it.
+//
+// That ceiling is deliberate and should stay. The stamp is the masthead's "Last checked" line, the site's
+// only visible freshness signal, and a reader arriving at a page that claims the law was checked a month
+// ago is worse than any credit saving. Raising this route therefore means moving that stamp out of the
+// cached render -- client-side, or from an uncached endpoint -- which is a design change, not a constant.
+//
+// Prerendering all 8,157 instead was measured and rejected on the same day: 123 pages take 101 seconds, so
+// the full corpus is a 2.6-hour build on every deploy. The note above generateStaticParams had it right.
 export const revalidate = 86400;
 
 /* Prerender the recent ones, render the rest on demand and keep them.
