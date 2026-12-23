@@ -1,6 +1,6 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { Breadcrumbs } from "@/components/PageHeader";
-import { notFound, redirect } from "next/navigation";
+import { notFound } from "next/navigation";
 import { Badge } from "@/components/Badge";
 import {
   COMPARE_HREF,
@@ -24,12 +24,47 @@ import {
   instrumentOpeningProvisions,
   instrumentOverview,
 } from "@/lib/queries";
+import { query } from "@/db";
 
-// Dynamic because it reads searchParams, which is the honest reason -- not because a blanket setting in the
-// root layout said so. Next works that out for itself.
+// Built ahead of time, all 199 of them. This route used to read searchParams and was therefore rendered per
+// request, with `no-store` on every response -- 199 landing pages, each linked from the homepage, /browse and
+// every provision's breadcrumb, none of them cacheable, every view a function and a database wake.
+//
+// What it read searchParams for was a single backwards-compatibility hop: links made before the reading view
+// moved to /browse/[slug]/text carried ?p=, ?asOn=, ?view=, ?pq= or ?page=, and this page forwarded them. One
+// redirect for old bookmarks was holding the whole route on the function meter.
+//
+// That hop now lives in netlify.toml as five CDN redirect rules, which run at the edge before any function
+// and cost nothing. The behaviour is unchanged; it simply stopped being rendered.
+//
+// Do not add `searchParams` back. Reading the query string here returns this route to per-request rendering,
+// and no response header will undo it -- Netlify-CDN-Cache-Control was tried three times against exactly this
+// and the CDN still answered fwd=bypass, because nothing beats the `no-store` Next emits for a route that
+// reads the query string. See the deletion of src/middleware.ts in f1e778e. The only fix is not reading it.
+export const revalidate = 86400;
+export const dynamicParams = true;
+
+/* Every instrument, not a recent subset.
+ *
+ * /documents/[id] prerenders 100 of 8,157 because the rest are pages nobody opens. The reasoning does not
+ * carry over: there are 199 instruments, they are the site's main index, and each one left to render on
+ * demand still costs one Neon wake on its first request -- and Neon's idle suspend is five minutes, so 199
+ * first-requests spread across a day keep the database up most of it. Building them all costs about 165
+ * seconds of build time, which is not billed: a deploy is a flat 15 credits however long it takes.
+ */
+export async function generateStaticParams() {
+  // Tolerant for the same reason as /documents/[id]: a build must not fail because the database is
+  // unreachable. With no list every instrument falls through to on-demand rendering and is cached after the
+  // first request, which is strictly better than the per-request rendering this replaces.
+  try {
+    const rows = await query<{ slug: string }>(`SELECT slug FROM instrument ORDER BY slug`, [], 3600);
+    return rows.map((r) => ({ slug: r.slug }));
+  } catch {
+    return [];
+  }
+}
 
 type Params = Promise<{ slug: string }>;
-type Search = Promise<{ p?: string; asOn?: string; view?: string; pq?: string; page?: string }>;
 
 export async function generateMetadata({ params }: { params: Params }) {
   const { slug } = await params;
@@ -50,14 +85,8 @@ function n(v: number | null | undefined): string {
 
 // The landing page for one Act, Rules, Regulations or Master Direction: what it is, who issued it,
 // what state the text is in, what has changed it, and the ways into the text itself.
-export default async function InstrumentPage({ params, searchParams }: { params: Params; searchParams: Search }) {
+export default async function InstrumentPage({ params }: { params: Params }) {
   const { slug } = await params;
-  const sp = await searchParams;
-
-  // Links and bookmarks made before the reading view moved keep working.
-  const legacy = new URLSearchParams();
-  for (const k of ["p", "asOn", "view", "pq", "page"] as const) if (sp[k]) legacy.set(k, sp[k] as string);
-  if ([...legacy].length) redirect(`/browse/${slug}/text?${legacy.toString()}`);
 
   const inst = await getInstrument(slug);
   if (!inst) notFound();

@@ -67,6 +67,55 @@
 # script-src or style-src mistake takes the site down rather than degrading it, and that cannot be
 # tested without deploying -- which costs credits here. `frame-ancestors` is the exception: it is the
 # one CSP directive that restricts nothing but framing, so it cannot break fonts, styles or scripts.
+# The reading view moved off /browse/:slug, and links made before it did carry ?p=, ?asOn=, ?view=, ?pq= or
+# ?page=. Those are forwarded to /browse/:slug/text here, at the CDN, rather than by the page.
+#
+# It used to be a `redirect()` call at the top of app/browse/[slug]/page.tsx, which meant the page read
+# searchParams -- and a route that reads the query string is rendered per request and sent with `no-store`,
+# whatever cache headers follow it. One compatibility hop for old bookmarks was keeping all 199 instrument
+# landing pages off the CDN and waking Neon on every view. Moving it here cost nothing and freed the route.
+#
+# Five rules because Netlify matches a `query` table by requiring every key in it to be present, and these
+# parameters appear one at a time. A request carrying none of them matches no rule and falls through to the
+# prerendered page, which is the common case and the whole point.
+#
+# `force = true` is required, not decoration: without it a redirect yields to any path that already resolves,
+# and after prerendering /browse/:slug does resolve -- so the unforced rules would silently never fire.
+[[redirects]]
+  from = "/browse/:slug"
+  query = { p = ":p" }
+  to = "/browse/:slug/text?p=:p"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/browse/:slug"
+  query = { asOn = ":asOn" }
+  to = "/browse/:slug/text?asOn=:asOn"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/browse/:slug"
+  query = { view = ":view" }
+  to = "/browse/:slug/text?view=:view"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/browse/:slug"
+  query = { pq = ":pq" }
+  to = "/browse/:slug/text?pq=:pq"
+  status = 301
+  force = true
+
+[[redirects]]
+  from = "/browse/:slug"
+  query = { page = ":page" }
+  to = "/browse/:slug/text?page=:page"
+  status = 301
+  force = true
+
 [[headers]]
   for = "/*"
 
