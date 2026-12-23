@@ -2,10 +2,24 @@
 import { SearchBox } from "@/components/SearchBox";
 import { COMPARE_HREF, GROUP_HEADING, KIND_LABEL, SUBJECTS, instrumentGroup, shortTitle, subjectClass, type Subject } from "@/lib/catalogue";
 import { fmtDate } from "@/lib/format";
-import { instrumentIndex, listDocuments, recentByRegulator, type InstrumentRow } from "@/lib/queries";
+import { instrumentIndex, listDocuments, type InstrumentRow } from "@/lib/queries";
 
-// Dynamic because it reads searchParams, which is the honest reason -- not because a blanket setting in the
-// root layout said so. Next works that out for itself.
+// Static, and that is the whole point of this file's shape.
+//
+// This page used to read `searchParams` for one thing: `?subject=<key>`, a chip row that narrowed the grid
+// to a single subject. One query parameter is all it takes -- Next marks the whole route dynamic, so every
+// request rendered it fresh and ran its queries again. On any site the bare homepage is the most requested
+// address there is, and here it was also the most expensive cached-nothing page on the site.
+//
+// Two things made that trade a bad one. The narrowed view was already duplicated: every subject card's
+// heading and its "Everything in X" footer both link to `/browse?subject=<key>`, which does the same job
+// over the full list rather than a six-item preview. And the bare homepage -- the one a crawler and a search
+// engine actually fetch -- threw away a whole query to support it: `recent` only ever filled when a subject
+// was chosen, so `recentByRegulator` ran on every uncached request and its rows went straight in the bin.
+//
+// So the chips now point at `/browse?subject=<key>`, the discarded query is gone, and this route builds
+// once. Keep it that way: reading `searchParams`, `cookies()` or `headers()` anywhere in this file puts the
+// homepage back on the function meter.
 
 const EXAMPLES = [
   { q: "80C", label: "80C" },
@@ -41,17 +55,12 @@ function curated(s: Subject, bySlug: Map<string, InstrumentRow>, all: Instrument
   return { picked, extra };
 }
 
-type Search = Promise<{ subject?: string }>;
-
-export default async function Home({ searchParams }: { searchParams: Search }) {
-  const sp = await searchParams;
-  const chosen = SUBJECTS.find((s) => s.key === sp.subject) ?? null;
-  const shown = chosen ? [chosen] : SUBJECTS;
+export default async function Home() {
+  const shown = SUBJECTS;
 
   const needsDocs = shown.filter((s) => s.recentDocuments);
-  const [instruments, feed, docLists] = await Promise.all([
+  const [instruments, docLists] = await Promise.all([
     instrumentIndex(),
-    recentByRegulator(chosen ? 8 : 4),
     Promise.all(
       needsDocs.map((s) => listDocuments({ regulator: s.regulators[0], limit: s.recentDocuments ?? 5 })),
     ),
@@ -64,10 +73,6 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
     subject: s,
     ...curated(s, bySlug, instruments),
     documents: docsFor.get(s.key) ?? [],
-    recent: feed
-      .filter((d) => s.regulators.includes(d.regulator_code))
-      .sort((a, b) => (b.date_issued ?? "").localeCompare(a.date_issued ?? ""))
-      .slice(0, chosen && !s.recentDocuments ? 8 : 0),
   }));
 
   return (
@@ -105,18 +110,21 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
       </section>
 
       {/* --- pick a subject ------------------------------------------------- */}
+      {/* These point at /browse, not back at /?subject=, so that this page can be built once. /browse shows
+          the subject's full list where this page showed a six-item preview of it, which is the better
+          destination anyway -- it is already where both links inside every card below go. */}
       <nav aria-label="Subjects" className="no-print flex flex-wrap items-center gap-1.5">
-        <Link href="/" className={`chip ${!chosen ? "chip-on" : ""}`}>
+        <Link href="/" className="chip chip-on">
           All subjects
         </Link>
         {SUBJECTS.map((s) => (
-          <Link key={s.key} href={`/?subject=${s.key}`} className={`chip ${chosen?.key === s.key ? "chip-on" : ""}`}>
+          <Link key={s.key} href={`/browse?subject=${s.key}`} className="chip">
             {s.name}
           </Link>
         ))}
       </nav>
 
-      <div className={chosen ? "mx-auto max-w-3xl" : "grid gap-6 md:grid-cols-2 xl:grid-cols-3"}>
+      <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-3">
         {blocks.map((b) => (
           <section key={b.subject.key} className={`panel sub-rule reveal lift ${subjectClass(b.subject.key)} flex flex-col`} suppressHydrationWarning>
             <div className="px-5 pt-4">
@@ -204,22 +212,6 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
               </div>
             )}
 
-            {b.recent.length > 0 && (
-              <div className="px-5 pb-4">
-                <h3 className="eyebrow border-t border-[var(--rule)] pt-3">Recently notified</h3>
-                <ul className="pt-1.5">
-                  {b.recent.map((d) => (
-                    <li key={d.id} className="flex items-baseline gap-2.5 py-[5px] leading-6">
-                      <span className="feed-date w-[4.6rem] shrink-0">{fmtDate(d.date_issued) || "—"}</span>
-                      <Link href={`/documents/${d.id}`} className="min-w-0 flex-1 text-[13.5px] hover:underline">
-                        {d.title}
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
             <div className="mt-auto flex flex-wrap gap-x-5 gap-y-1 border-t border-[var(--rule)] px-5 py-2.5 text-[12.5px]">
               <Link
                 href={`/browse?subject=${b.subject.key}`}
@@ -232,18 +224,16 @@ export default async function Home({ searchParams }: { searchParams: Search }) {
         ))}
       </div>
 
-      {!chosen && (
-        <section className="reveal border-t border-[var(--rule)] pt-4 text-[13px]" suppressHydrationWarning>
-          <div className="flex flex-wrap gap-x-6 gap-y-1.5 text-[var(--ink-3)]">
-            <Link href="/documents" className="hover:text-[var(--link)] hover:underline">
-              Every notification and circular
-            </Link>
-            <Link href="/browse" className="hover:text-[var(--link)] hover:underline">
-              Every tracked instrument
-            </Link>
-          </div>
-        </section>
-      )}
+      <section className="reveal border-t border-[var(--rule)] pt-4 text-[13px]" suppressHydrationWarning>
+        <div className="flex flex-wrap gap-x-6 gap-y-1.5 text-[var(--ink-3)]">
+          <Link href="/documents" className="hover:text-[var(--link)] hover:underline">
+            Every notification and circular
+          </Link>
+          <Link href="/browse" className="hover:text-[var(--link)] hover:underline">
+            Every tracked instrument
+          </Link>
+        </div>
+      </section>
     </div>
   );
 }
