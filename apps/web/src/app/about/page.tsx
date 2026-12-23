@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { Prose, Section } from "@/components/Prose";
 import { Faq, FaqItem } from "@/components/Faq";
 import { CountUp } from "@/components/CountUp";
@@ -13,7 +13,7 @@ export const metadata = {
 };
 
 // A day. This page is prose plus a couple of counts; it changes when the code changes, which is a deploy.
-export const revalidate = 86400;
+export const revalidate = 604800;
 
 export default async function AboutPage() {
   // Live, because the alternative is writing "195 instruments" into prose and having it quietly rot. If the

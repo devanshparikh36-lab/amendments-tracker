@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { Breadcrumbs } from "@/components/PageHeader";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/Badge";
@@ -27,7 +27,7 @@ import { documentPageUrl } from "@/lib/source";
 //
 // Prerendering all 8,157 instead was measured and rejected on the same day: 123 pages take 101 seconds, so
 // the full corpus is a 2.6-hour build on every deploy. The note above generateStaticParams had it right.
-export const revalidate = 86400;
+export const revalidate = 604800;
 
 /* Prerender the recent ones, render the rest on demand and keep them.
  *

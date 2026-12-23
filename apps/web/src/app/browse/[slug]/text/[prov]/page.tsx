@@ -1,4 +1,4 @@
-import { notFound, redirect } from "next/navigation";
+﻿import { notFound, redirect } from "next/navigation";
 import { slugifyNumber } from "@/lib/format";
 import { getInstrument, listProvisionIndex } from "@/lib/queries";
 import { ReadingView, readingMetadata } from "../_reading";
@@ -31,7 +31,7 @@ import { ReadingView, readingMetadata } from "../_reading";
 // version, which is once a day at most -- and amendments are shown as references here, never applied to the
 // text, so most collection runs change nothing on this page at all. With roughly 4,400 provisions, the TTL
 // is what decides whether a crawl of them costs one render each or twenty-four.
-export const revalidate = 86400;
+export const revalidate = 604800;
 
 /* Nothing prerendered at build, everything cached on first request.
  *

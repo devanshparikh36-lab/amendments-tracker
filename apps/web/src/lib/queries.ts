@@ -1,4 +1,4 @@
-import { LIVE_SECONDS, query } from "@/db";
+﻿import { LIVE_SECONDS, query } from "@/db";
 
 export type DocumentRow = {
   id: number;
@@ -1067,9 +1067,15 @@ export async function recentEffects(limit = 50) {
  * workflow reports as a warning rather than swallowing.
  *
  * It stays an environment variable so the backstop can be tightened without a deploy: HEADER_STAMP_SECONDS
- * =21600 bounds a failed purge to six hours. Note that this is a ceiling on the routes that render the
- * layout, in the same way db/index.ts's CACHE_SECONDS is -- lowering it lowers theirs, which is the
- * mechanism that quietly defeated two earlier attempts to raise these numbers.
+ * =21600 bounds a failed purge to six hours.
+ *
+ * This is NO LONGER a ceiling on the pages, and the change is worth reading before trusting an older note
+ * here or in layout.tsx. Until 23 Dec 2026 `lastRevised` was called by the root layout, which put it in
+ * every page's tree -- and because Next takes the shortest revalidate in a tree, this one number capped the
+ * whole site. That is the mechanism that quietly defeated two earlier attempts to raise these numbers.
+ * The stamp now loads from app/api/stamp/route.ts, a route handler, which is not under the layout; the
+ * pages went to a week and are bounded by db/index.ts's CACHE_SECONDS and their own `revalidate` alone.
+ * Lowering this value now slows only the stamp.
  */
 const HEADER_STAMP_SECONDS = Number(process.env.HEADER_STAMP_SECONDS ?? 86400);
 

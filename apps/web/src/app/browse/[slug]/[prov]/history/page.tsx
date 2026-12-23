@@ -1,4 +1,4 @@
-import Link from "next/link";
+﻿import Link from "next/link";
 import { Breadcrumbs } from "@/components/PageHeader";
 import { notFound } from "next/navigation";
 import { Badge } from "@/components/Badge";
@@ -11,7 +11,7 @@ import { getInstrument, listProvisionIndex, provisionHistory } from "@/lib/queri
 // An amendment history only changes when a new version of the provision is recorded, which happens during
 // collection at 07:00 if at all. Rendered once and reused for a day, rather than rebuilt for every reader.
 // Raised from 3600 on 1 Dec 2026 with the other cached routes; see the note in layout.tsx for why a day.
-export const revalidate = 86400;
+export const revalidate = 604800;
 
 /* Nothing is prerendered here, and the empty list is the point.
  *

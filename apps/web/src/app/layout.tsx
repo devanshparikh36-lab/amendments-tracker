@@ -1,4 +1,4 @@
-import type { Metadata, Viewport } from "next";
+﻿import type { Metadata, Viewport } from "next";
 import { Inter, Source_Serif_4 } from "next/font/google";
 import Link from "next/link";
 import { CommandPalette } from "@/components/CommandPalette";
@@ -9,8 +9,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { ThemeSync } from "@/components/ThemeSync";
 import { Account } from "@/components/Account";
 import { SiteNav } from "@/components/SiteNav";
-import { fmtDateTime } from "@/lib/format";
-import { lastRevised } from "@/lib/queries";
+import { LastChecked } from "@/components/LastChecked";
 import { SITE_URL } from "@/lib/site";
 import "./globals.css";
 
@@ -142,16 +141,30 @@ export const viewport: Viewport = {
  * drops the cached reads, so the TTL is a backstop rather than the mechanism. The listing pages that would
  * show a new document first -- /, /documents, /browse -- are dynamic and never cached at all.
  */
-export const revalidate = 86400;
+/* A week, raised from a day on 23 Dec 2026, in the change that moved the "Last checked" stamp out of this
+ * file. Those two go together and the order matters: raising this number alone would have done nothing at
+ * all, because the stamp's own query was cached for a day and Next takes the shortest revalidate in the
+ * tree. That is the third time that mechanism has eaten a change to these numbers -- see the paragraphs
+ * above, and the note beside HEADER_STAMP_SECONDS in lib/queries.ts.
+ *
+ * db/index.ts's CACHE_SECONDS went to a week in the same commit, for the same reason: it is the other
+ * ceiling, and a page is capped by whichever of the two is lower.
+ *
+ * Why a week is safe when a day was already generous. Nothing cached below here changes except when
+ * collection runs, and the pipeline calls /api/revalidate when it finishes, which drops every cached read
+ * through revalidateTag("db"). So the TTL is the backstop for a failed purge, not the freshness mechanism.
+ * A week is the bound on how wrong the site can be if that purge silently stops working -- and it did
+ * silently stop working once, between 1 and 18 December, when REVALIDATE_KEY was never set on the new
+ * account and nothing noticed for seventeen days. That is the argument against a month, not a day.
+ *
+ * What it is worth: a crawl triggers one re-render per page per TTL, each with its queries behind it. At a
+ * day, 12,400 cached pages are 12,400 renders a day if something walks them daily. At a week it is a
+ * seventh of that -- and because Neon's idle suspend is five minutes, fewer scattered cache misses is also
+ * the difference between a database that sleeps and one that never does.
+ */
+export const revalidate = 604800;
 
-export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // Shown small, in the header: when the collection last checked the regulators' sites.
-  let revised: { checked: string | null; added: string | null } = { checked: null, added: null };
-  try {
-    revised = await lastRevised();
-  } catch {
-    // the header must render even if the database is briefly unreachable
-  }
+export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     // `suppressHydrationWarning` only because of the theme script below, and only on this element: it
     // sets data-theme on <html> before React hydrates, so the server's markup and the live DOM differ by
@@ -215,14 +228,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   masthead link that refuses every reader who presses it is worse than no link. The time
                   itself is the part readers used -- it says how current the library is, and it gives away
                   nothing. */}
-              {(revised.checked || revised.added) && (
-                <span
-                  title="When the collector last checked the regulators' websites"
-                  className="text-[11px] leading-none text-[var(--ink-4)]"
-                >
-                  Last checked {fmtDateTime(revised.checked ?? revised.added)}
-                </span>
-              )}
+              <LastChecked />
 
               {/* The search box that used to sit here is gone, and with it the "Look up" button.
                   A box in the masthead is a box on every screen, including the ones that have their own and

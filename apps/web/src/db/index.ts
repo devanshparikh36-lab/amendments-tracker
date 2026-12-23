@@ -1,4 +1,4 @@
-import { cache } from "react";
+﻿import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { Pool, types } from "pg";
 import * as schema from "./schema";
@@ -79,7 +79,7 @@ export { schema };
  * Set QUERY_CACHE_SECONDS to tighten it -- 21600 bounds a failed purge to six hours -- at twenty-four times
  * the crawl exposure. That is the trade, and it is now an explicit one.
  */
-const CACHE_SECONDS = Number(process.env.QUERY_CACHE_SECONDS ?? 86400);
+const CACHE_SECONDS = Number(process.env.QUERY_CACHE_SECONDS ?? 604800);
 
 async function runQuery<T>(text: string, params: unknown[]): Promise<T[]> {
   const started = Date.now();

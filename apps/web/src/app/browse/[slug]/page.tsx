@@ -41,7 +41,7 @@ import { query } from "@/db";
 // and no response header will undo it -- Netlify-CDN-Cache-Control was tried three times against exactly this
 // and the CDN still answered fwd=bypass, because nothing beats the `no-store` Next emits for a route that
 // reads the query string. See the deletion of src/middleware.ts in f1e778e. The only fix is not reading it.
-export const revalidate = 86400;
+export const revalidate = 604800;
 export const dynamicParams = true;
 
 /* Every instrument, not a recent subset.
