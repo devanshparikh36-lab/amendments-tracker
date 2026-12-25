@@ -34,11 +34,21 @@ export const config = {
   // reads searchParams, cookies or headers, and every ƒ route costs a function on every single request --
   // so the list below is "what a crawler can spend money on", which is the only list worth guarding.
   //
-  // "/" and the two search pages were missing from the first version of this file and are the reason it is
-  // being edited before it has ever shipped. The homepage is the single most requested address on any site,
-  // and /find and /search run full-text queries over arbitrary input, which is both the most expensive shape
-  // here and the easiest for a crawler to generate endlessly. Leaving them out would have guarded the Acts
-  // while the front door and the search box stayed open.
+  // "/" WAS here and has been removed, which is the opposite of the reasoning that first put it here.
+  //
+  // It was added because the homepage is the single most requested address on any site, and that is true --
+  // but it was only ever safe to guard while the homepage was uncached. On 23 Dec 2026 the homepage was made
+  // static (it had been dynamic for one query parameter), and the moment it became a cached route, listing it
+  // here stopped it being cached at all. That is the same mistake this file's own header was written to
+  // record, re-made on the most expensive possible path, and it was caught before it ever shipped.
+  //
+  // The rule has no exceptions: check this list against the build output, not against the source. A route
+  // that reads searchParams today can stop reading it tomorrow, and nothing fails loudly when it does -- the
+  // page simply goes back to costing a function per request while this file still looks correct.
+  //
+  // /find and /search stay, because they run full-text queries over arbitrary input: the most expensive shape
+  // here and the easiest for a crawler to generate endlessly. They are uncached by their nature and cannot
+  // become cached, because the result depends on the query string.
   // UNCACHED ROUTES ONLY. An edge function must never cover a route the CDN caches, and the two wildcards
   // that used to be here -- "/browse/*" and "/documents/*" -- covered every cached page on the site.
   //
@@ -60,7 +70,10 @@ export const config = {
   // "/browse/*" cannot be used. That is 49 addresses, one per instrument -- a bounded space a crawler can
   // exhaust in 49 requests -- so it is the right thing to give up. The unbounded spaces, which are the ones
   // worth guarding, are the query strings on the routes below, and they are all still covered.
-  path: ["/", "/browse", "/documents", "/definitions", "/compare/*", "/find", "/search"],
+  // Checked against .next/prerender-manifest.json on 25 Dec 2026: every path below is ƒ in the build output,
+  // and "/" is not among them because it is now a prerendered route. scripts/check-edge-paths.mjs enforces
+  // this on every build so the next person does not have to remember.
+  path: ["/browse", "/documents", "/definitions", "/compare/*", "/find", "/search"],
 
   rateLimit: {
     // 120 a minute per address. Sized from the prefetch burst above, not from page views: one reader

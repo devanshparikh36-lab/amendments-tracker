@@ -187,6 +187,22 @@ jobs:
         working-directory: apps/web
         run: node scripts/check-crawlable.mjs
 
+      # No edge function in front of a page the CDN caches. See apps/web/scripts/check-edge-paths.mjs.
+      #
+      # Same placement and the same reason as the check above: it reads the manifests `netlify build` just
+      # wrote, so it compares the edge functions against what Next actually prerendered rather than against
+      # what the page source looks like it should do.
+      #
+      # This one exists because an edge function silently un-caches every path it covers, and the list of
+      # paths is maintained by hand in a different file from the routes it names. On 1 Dec covering
+      # /browse/* and /documents/* took 300 credits in ten days. On 23 Dec the homepage was made static
+      # while "/" was still listed, which would have done the same thing to the most requested address on
+      # the site -- nothing went red, because the file was correct when it was written and the route changed
+      # underneath it. That is precisely the shape a human review keeps missing.
+      - name: No edge function in front of a cached page
+        working-directory: apps/web
+        run: node scripts/check-edge-paths.mjs
+
       # `--no-build` is what stops the CLI building again here; the previous step already did that. The flag
       # used to be called `--prebuilt` and that name is gone in v27 -- the CLI answers an unknown flag by
       # printing its help text and exiting 2, which reads like a broken build rather than a renamed option.

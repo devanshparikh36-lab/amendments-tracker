@@ -24,9 +24,29 @@ export async function GET() {
     const { checked, added } = await lastRevised();
     return NextResponse.json(
       { checked, added },
-      // no-store on the response, not on the query behind it. The client asks on every page load and must
-      // not be handed a CDN copy from last week; what it asks for is already shared in the data cache.
-      { headers: { "cache-control": "no-store" } },
+      {
+        headers: {
+          // Two different caches, on purpose.
+          //
+          // `cache-control: no-store` is for the browser: a reader who leaves a tab open overnight and comes
+          // back should not be shown yesterday's stamp from their own disk cache.
+          //
+          // `netlify-cdn-cache-control` is for the edge, and it is what bounds the cost of this endpoint.
+          // Every page view calls it, which is ~100 a day from real readers and fine -- but a headless
+          // scraper that executes JavaScript would call it once per page, and at the 339,000 requests a day
+          // this site saw on 12 Dec that is 339,000 function invocations for a value that changes once a
+          // day. A minute at the edge collapses any such flood into 1,440 origin calls a day at worst,
+          // while a stamp up to 60s behind the collection run is not a freshness anyone can perceive.
+          //
+          // This is NOT the trick that failed three times and got src/middleware.ts deleted. That was
+          // `netlify-cdn-cache-control` on *pages* that read the query string, where it loses to the
+          // `no-store` the Next runtime emits for a dynamic route. A route handler sets its own headers
+          // with nothing to override, which is a different situation -- and if it still does not take, the
+          // endpoint is merely uncached, exactly as it was before this header existed.
+          "cache-control": "no-store",
+          "netlify-cdn-cache-control": "public, max-age=60, durable",
+        },
+      },
     );
   } catch {
     // The masthead rendered without this for the same reason: a stamp is not worth an error page. The
