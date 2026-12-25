@@ -57,14 +57,38 @@ function curated(s: Subject, bySlug: Map<string, InstrumentRow>, all: Instrument
 
 export default async function Home() {
   const shown = SUBJECTS;
-
   const needsDocs = shown.filter((s) => s.recentDocuments);
-  const [instruments, docLists] = await Promise.all([
-    instrumentIndex(),
-    Promise.all(
-      needsDocs.map((s) => listDocuments({ regulator: s.regulators[0], limit: s.recentDocuments ?? 5 })),
-    ),
-  ]);
+
+  /* Tolerant of an unreachable database, for the same reason generateStaticParams is in
+   * /documents/[id] and /browse/[slug] -- but here it is load-bearing in a way it is not there.
+   *
+   * Making this page static moved it into the build. A static page's data fetch runs at build time, so
+   * from that change onward an unreachable database did not merely leave the homepage stale, it failed
+   * the build: `Error occurred prerendering page "/"` and `Export encountered an error on /page: /,
+   * exiting the build`, exit code 1, nothing published. That was measured on 25 Dec 2026 against Neon
+   * while its monthly compute quota was exhausted, and it would have blocked every deploy until the
+   * quota reset -- including the one needed to publish this fix.
+   *
+   * Degrading is safe here and an empty homepage is not cached for a week, which is the obvious
+   * objection. The TTL is a backstop, not the freshness mechanism: collection calls /api/revalidate when
+   * it finishes and revalidateTag("db") drops every cached read, so the first successful run after the
+   * database returns rebuilds this page with real rows. The cards already render "Text not loaded yet"
+   * for an empty list, which is what a reader sees in the meantime -- alongside a working search box,
+   * the subject chips and the whole masthead, none of which need a database.
+   */
+  let instruments: InstrumentRow[] = [];
+  let docLists: Awaited<ReturnType<typeof listDocuments>>[] = [];
+  try {
+    [instruments, docLists] = await Promise.all([
+      instrumentIndex(),
+      Promise.all(
+        needsDocs.map((s) => listDocuments({ regulator: s.regulators[0], limit: s.recentDocuments ?? 5 })),
+      ),
+    ]);
+  } catch {
+    // Left empty on purpose; see above. Deliberately not narrowed to a quota error -- DNS failures and
+    // connection timeouts should degrade identically, and distinguishing them buys nothing.
+  }
 
   const bySlug = new Map(instruments.map((i) => [i.slug, i]));
   const docsFor = new Map(needsDocs.map((s, idx) => [s.key, docLists[idx]]));
