@@ -14,6 +14,7 @@ import {
 import { fileHref, pdfHref } from "@/lib/files";
 import { regulatorPageUrl } from "@/lib/source";
 import { InstrumentTabs } from "@/components/InstrumentTabs";
+import { LegacyProvisionLink } from "@/components/LegacyProvisionLink";
 import { SearchBox } from "@/components/SearchBox";
 import { supersededBy } from "@/lib/catalogue";
 import { DOC_TYPE_LABEL, fmtDate, provisionHref, slugifyNumber } from "@/lib/format";
@@ -34,8 +35,11 @@ import { query } from "@/db";
 // moved to /browse/[slug]/text carried ?p=, ?asOn=, ?view=, ?pq= or ?page=, and this page forwarded them. One
 // redirect for old bookmarks was holding the whole route on the function meter.
 //
-// That hop now lives in netlify.toml as five CDN redirect rules, which run at the edge before any function
-// and cost nothing. The behaviour is unchanged; it simply stopped being rendered.
+// That hop now happens in the browser, in components/LegacyProvisionLink.tsx. It was briefly five
+// [[redirects]] rules in netlify.toml instead, which is the obvious place for it and was wrong twice over --
+// Netlify's `query` matching is an exact set, and the `force = true` those rules require would have sent all
+// 199 of these pages to the dynamic text view if the condition ever failed to apply. See netlify.toml, which
+// records that in full where someone would go looking for the rules.
 //
 // Do not add `searchParams` back. Reading the query string here returns this route to per-request rendering,
 // and no response header will undo it -- Netlify-CDN-Cache-Control was tried three times against exactly this
@@ -91,6 +95,7 @@ export default async function InstrumentPage({ params }: { params: Params }) {
   const inst = await getInstrument(slug);
   if (!inst) notFound();
 
+
   const [overview, amendments, chapters, opening] = await Promise.all([
     instrumentOverview(inst.id),
     instrumentAmendments(inst.id, 8),
@@ -114,6 +119,9 @@ export default async function InstrumentPage({ params }: { params: Params }) {
 
   return (
     <div className="space-y-5">
+      {/* Renders nothing. Forwards pre-move ?p=/?asOn=/?view=/?pq=/?page= links to the reading view;
+          first in the tree so the hop starts as early as hydration allows. */}
+      <LegacyProvisionLink slug={slug} />
       <header className={`panel sub-rule ${subject ? subjectClass(subject.key) : ""} px-6 py-5`}>
         <Breadcrumbs
           trail={[

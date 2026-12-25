@@ -171,6 +171,11 @@ jobs:
         working-directory: apps/web
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          # Tells scripts/check-env.mjs (wired as `prebuild`) that this build is going to be published, so
+          # a missing DATABASE_URL, R2_PUBLIC_BASE_URL or REVALIDATE_KEY should stop it rather than warn.
+          # Deliberately not keyed on CI: ci.yml builds with a deliberately empty environment to prove the
+          # build does not require one, and that job must keep passing.
+          PUBLISHING: "1"
           # NETLIFY_SITE_ID comes from GITHUB_ENV, set by the step above. Not from the secret: a step-level
           # env wins over GITHUB_ENV and would undo the hostname fallback.
         run: npx --yes "netlify-cli@${NETLIFY_CLI_VERSION}" build

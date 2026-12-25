@@ -25,8 +25,19 @@
  * 1 to 18 December and nothing noticed for seventeen days, because a purge that never runs looks exactly
  * like a purge that runs and changes nothing.
  *
- * Enforced only in CI. Locally it warns, because a contributor running `next build` to check a layout should
- * not need production credentials -- and because a check that blocks ordinary work gets commented out.
+ * Enforced only when the build is going to be PUBLISHED, which is not the same question as "is this CI",
+ * and keying on CI was wrong. ci.yml has a job called "Build with an empty environment" whose entire purpose
+ * is to prove the build needs no variables -- its comment says "if this step ever needs a variable added to
+ * make it pass, the right fix is almost always to stop reading that variable at import time". A guard that
+ * reads CI=true would fail that job by design, and the first instinct on seeing it fail would be to add the
+ * variables to ci.yml, which destroys what that job is for.
+ *
+ * So deploy.yml sets PUBLISHING=1 on the step that runs `netlify build`, and that is the only thing checked.
+ * It is explicit rather than inferred: NETLIFY=true would probably work, but it depends on what the Netlify
+ * CLI sets when invoked on someone else's runner rather than inside Netlify's own build image, and a guard
+ * should not rest on that.
+ *
+ * Everywhere else -- a contributor's machine, ci.yml -- it warns and exits 0.
  */
 const REQUIRED = {
   R2_PUBLIC_BASE_URL:
@@ -37,23 +48,25 @@ const REQUIRED = {
     "collection cannot purge the cache, so content stays stale for the full TTL (currently a week)",
 };
 
-// Netlify sets NETLIFY=true in its build image; GitHub Actions sets CI=true. Either means "this build is
-// going to be published", which is the condition that makes a missing variable worth stopping for.
-const inCI = Boolean(process.env.CI || process.env.NETLIFY);
+// Set by deploy.yml on the `netlify build` step, and nowhere else. See the note above on why this is not
+// CI or NETLIFY.
+const publishing = process.env.PUBLISHING === "1";
 
 const missing = Object.keys(REQUIRED).filter((k) => !(process.env[k] ?? "").trim());
 
 if (!missing.length) {
   console.log(`check-env: ${Object.keys(REQUIRED).length} required variables present`);
-} else if (!inCI) {
+} else if (!publishing) {
   console.warn(
-    `check-env: ${missing.join(", ")} not set. Allowed outside CI; this build would be rejected in CI.`,
+    `check-env: ${missing.join(", ")} not set. Fine for a build that is not being published;` +
+      " a deploy would be rejected.",
   );
 } else {
   console.error("check-env: a required environment variable is missing.\n");
   for (const k of missing) console.error(`  ${k}\n      ${REQUIRED[k]}`);
   console.error(
-    "\nSet it in Netlify under Site configuration > Environment variables, and check it reads" +
+    "\nThis build was marked PUBLISHING=1, so it is going live." +
+      "\nSet it in Netlify under Site configuration > Environment variables, and check it reads" +
       '\n"Same value in all deploy contexts" rather than "0 values" -- an import creates empty shells' +
       "\nthat look populated in the list.",
   );

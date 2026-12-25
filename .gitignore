@@ -21,3 +21,17 @@ services/pipeline/logs/
 .dev.vars
 .dev.vars.*
 .wrangler/
+
+# This repository is public, and .env / .env.local above do not cover an env file saved under any other
+# name. old-env.txt was sitting untracked in the working tree during the 18 Dec 2026 account migration --
+# one `git add .` from being published, and nothing would have warned. Only .env.example has ever been
+# committed here, which is a template and is meant to be.
+old-env.txt
+*env*.txt
+env-*.json
+
+# Working directories that are not part of the site and should not be pushed: a snapshot of the rendered
+# site (8.3 MB), a holding page, and drafting notes.
+site-snapshot/
+netlify-placeholder/
+linkedin/
