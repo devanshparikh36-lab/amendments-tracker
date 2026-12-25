@@ -14,16 +14,23 @@ import { documentPageUrl } from "@/lib/source";
 // of these pages, only the 100 most recent are built ahead of time, and every other one is rendered by a
 // function on first request and again each time this TTL lapses.
 //
-// DO NOT raise it above 86400 here. It was tried on 21 Dec 2026 -- set to 2592000 on exactly that reasoning
-// -- and the build still emitted 86400 for all 107 cached routes. 86400 is a site-wide ceiling, not this
-// route's choice: Next takes the SHORTEST revalidate anywhere in a route's tree, HEADER_STAMP_SECONDS in
-// lib/queries.ts is 86400, and the query it guards is in the ROOT LAYOUT, so it runs on the way to every
-// page on the site. Nothing here can outlive it.
+// There WAS a site-wide ceiling of 86400 here and it is gone; this note is kept because the mechanism it
+// describes is still live and still catches people.
 //
-// That ceiling is deliberate and should stay. The stamp is the masthead's "Last checked" line, the site's
-// only visible freshness signal, and a reader arriving at a page that claims the law was checked a month
-// ago is worse than any credit saving. Raising this route therefore means moving that stamp out of the
-// cached render -- client-side, or from an uncached endpoint -- which is a design change, not a constant.
+// Raising this number was tried on 21 Dec 2026 -- set to 2592000 -- and the build still emitted 86400 for
+// all 107 cached routes. The reason is that Next takes the SHORTEST revalidate anywhere in a route's tree,
+// and that includes the revalidate on every cached database read. HEADER_STAMP_SECONDS in lib/queries.ts
+// was 86400 and the query it guarded, `lastRevised`, ran in the ROOT LAYOUT -- so it was on the way to
+// every page and capped all of them, whatever each declared for itself.
+//
+// The note here then said that ceiling should stay, because the stamp it fed is the masthead's "Last
+// checked" line and the site's only visible freshness signal, and that raising it "means moving that stamp
+// out of the cached render -- client-side, or from an uncached endpoint -- which is a design change, not a
+// constant". That is exactly what was done on 23 Dec 2026: the stamp now loads from app/api/stamp/route.ts,
+// a route handler, which is not under the root layout and constrains nothing.
+//
+// So the ceiling on this route is now db/index.ts's CACHE_SECONDS, also a week. Raising this alone will
+// still appear to do nothing -- check that one too, and check the build output rather than the source.
 //
 // Prerendering all 8,157 instead was measured and rejected on the same day: 123 pages take 101 seconds, so
 // the full corpus is a 2.6-hour build on every deploy. The note above generateStaticParams had it right.

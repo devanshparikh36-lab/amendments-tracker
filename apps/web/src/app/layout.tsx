@@ -106,15 +106,21 @@ export const viewport: Viewport = {
  * no-store` with every one of them -- so no page was ever cached by anyone, and reloading the same section
  * twice invoked a function twice. That is what ran an account out of credits.
  *
- * The only reason it was dynamic is the "Last checked" stamp below, which reads the database on every
- * request to show a value that changes once a day, when collection runs at 07:00.
+ * The only reason it was dynamic is the "Last checked" stamp, which read the database on every request to
+ * show a value that changes once a day, when collection runs at 07:00. That stamp is no longer in this file
+ * at all -- it is fetched by the browser from app/api/stamp/route.ts, which is what finally lifted the
+ * ceiling described below rather than merely raising the numbers around it.
  *
  * It was ten minutes, and raising it here to an hour on its own changed nothing -- the page still came
  * back `s-maxage=600`. Worth recording, because it is the obvious place to look and it is the wrong one.
  * Next takes the shortest revalidate anywhere in a route's tree, and that includes the revalidate on every
  * cached database read. Two other numbers were both 600 and both bound before this one ever did:
- * HEADER_STAMP_SECONDS in lib/queries.ts, which the stamp below reads, and the query cache's own default
- * in db/index.ts. Raising all three is what moved the header.
+ * HEADER_STAMP_SECONDS in lib/queries.ts, which the stamp USED to read from here, and the query cache's own
+ * default in db/index.ts. Raising all three is what moved the header.
+ *
+ * Since 23 Dec 2026 only one of those is still in this tree. The stamp moved to app/api/stamp/route.ts and
+ * is fetched by the browser, so HEADER_STAMP_SECONDS no longer caps anything; db/index.ts's CACHE_SECONDS
+ * does, and it is a week, matching the number below.
  *
  * So this number is a ceiling, but rarely the binding one. If a page is not being cached as long as it
  * asks for, look at what it queries before looking here.
