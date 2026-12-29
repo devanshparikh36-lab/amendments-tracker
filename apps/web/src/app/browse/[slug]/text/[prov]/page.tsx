@@ -1,4 +1,4 @@
-﻿import { notFound, redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { slugifyNumber } from "@/lib/format";
 import { getInstrument, listProvisionIndex } from "@/lib/queries";
 import { ReadingView, readingMetadata } from "../_reading";

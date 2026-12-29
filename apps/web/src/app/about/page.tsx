@@ -1,4 +1,4 @@
-﻿import Link from "next/link";
+import Link from "next/link";
 import { Prose, Section } from "@/components/Prose";
 import { Faq, FaqItem } from "@/components/Faq";
 import { CountUp } from "@/components/CountUp";

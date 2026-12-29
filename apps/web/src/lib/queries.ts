@@ -1,4 +1,4 @@
-﻿import { LIVE_SECONDS, query } from "@/db";
+import { LIVE_SECONDS, query } from "@/db";
 
 export type DocumentRow = {
   id: number;

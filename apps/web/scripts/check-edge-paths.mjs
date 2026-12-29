@@ -72,11 +72,51 @@ for (const file of readdirSync(edgeDir).filter((f) => f.endsWith(".ts"))) {
    * are full of paths like "/browse/*" that are being described rather than declared.
    */
   const code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
-  const decl = code.match(/\bpath:\s*(\[[\s\S]*?\]|"[^"]*")/);
-  if (!decl) continue;
+  /* Presence and readability are separate questions, and conflating them left a hole.
+   *
+   * `path: PATHS`, with the array in a variable, matched no declaration pattern at all -- so the file was
+   * skipped by `continue` and the run still reported success. Same outcome as the single-quote case below:
+   * a file guarding nothing, inside a total that reads as though everything was checked.
+   *
+   * A file with no `path:` at all is genuinely not routed and is correctly skipped. A file that declares
+   * one this cannot read is a hole, and says so.
+   */
+  const declaresPath = /\bpath:\s*/.test(code);
+  const decl = code.match(/\bpath:\s*(\[[\s\S]*?\]|["'`][^"'`]*["'`])/);
+  if (!declaresPath) continue;
+  if (!decl) {
+    const shown = (code.match(/\bpath:\s*[^\n]*/) ?? [""])[0].trim().slice(0, 120);
+    console.error(`check-edge-paths: ${file} declares a path this cannot read.`);
+    console.error(`  ${shown}`);
+    console.error(
+      "\nThe parser here understands a string literal or an array of them, written inline. A path built" +
+        "\nfrom a variable, a spread or a call cannot be checked, so it is refused rather than skipped:" +
+        "\neither inline it, or teach this file the new form.",
+    );
+    process.exit(1);
+  }
 
-  for (const p of decl[1].matchAll(/"([^"]+)"/g)) {
-    const edgePath = p[1];
+  /* All three quote styles, and then a check that something was actually found.
+   *
+   * The first version of this matched double quotes only. Every edge function here happens to use them, so
+   * it reported "18 edge paths" and looked correct -- but `path: ['/']` would have matched the declaration
+   * and extracted nothing from it, and a file with zero extracted paths passes. The guard would have gone
+   * on printing a reassuring number while checking nothing in that file, and single quotes are one
+   * Prettier config away.
+   *
+   * So the empty case is an error, not a skip. check-crawlable.mjs has the same warning in its own words:
+   * a guard that cannot fail is worse than no guard, because it is also believed.
+   */
+  const found = [...decl[1].matchAll(/["'`]([^"'`]+)["'`]/g)].map((m) => m[1]);
+  if (!found.length) {
+    console.error(`check-edge-paths: ${file} declares a path but none could be read from it.`);
+    console.error(`  ${decl[1].replace(/\s+/g, " ").slice(0, 120)}`);
+    console.error("\nThe parser here understands a string or an array of strings. Teach it the new form" +
+      "\nrather than leaving it unchecked -- this file silently guards nothing otherwise.");
+    process.exit(1);
+  }
+
+  for (const edgePath of found) {
     checkedPaths++;
     const re = toRegExp(edgePath);
     const hits = cached.filter((c) => re.test(c));

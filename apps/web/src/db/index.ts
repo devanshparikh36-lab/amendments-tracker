@@ -1,4 +1,4 @@
-﻿import { cache } from "react";
+import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { Pool, types } from "pg";
 import * as schema from "./schema";
