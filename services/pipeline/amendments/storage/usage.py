@@ -48,18 +48,30 @@ class Usage:
     # hours. So compute must be excluded from that decision, or running low on compute would start
     # destroying the library to fix something deletion cannot fix. See pipeline.retain_documents.
     frees_by_deleting: bool = True
+    # Set when the limit could not be read at all. A measurement that failed is not a measurement of zero,
+    # and it must not be reported as one: "0.00 MB of 0 MB (0%)" reads as healthy, which is the failure this
+    # whole module exists to prevent. An entry carrying this counts as critical so the run goes red and
+    # somebody looks, and it is excluded from the retention decision -- see frees_by_deleting below, because
+    # "we could not read the database" is emphatically not a reason to start deleting documents.
+    error: str | None = None
 
     @property
     def fraction(self) -> float:
+        if self.error:
+            return 1.0
         return self.used / self.limit if self.limit else 0.0
 
     @property
     def level(self) -> str:
+        if self.error:
+            return "critical"
         if self.fraction >= CRITICAL_AT:
             return "critical"
         return "warning" if self.fraction >= WARN_AT else "ok"
 
     def human(self) -> str:
+        if self.error:
+            return f"{self.label}: COULD NOT BE MEASURED"
         if self.unit != "bytes":
             return f"{self.label}: {self.used:.1f} of {self.limit:.0f} {self.unit} ({self.fraction * 100:.0f}%)"
         used = self.used / 1024**3
@@ -175,12 +187,52 @@ def check(*, notify: bool = True) -> list[Usage]:
     this today -- cannot run while the Actions allowance is exhausted. An alarm nobody receives is the failure
     mode this whole check exists to prevent, so it takes every path it has.
     """
+    # Each measurement stands alone, and that ordering is load-bearing rather than tidy.
+    #
+    # This used to read `usages = [object_storage_usage(), database_usage()]` followed by compute. Both
+    # reads sit in one list literal, so `database_usage()` raising took the whole function down before
+    # `compute_usage()` was ever called -- and `database_usage()` opens a connection, which is exactly what
+    # fails when the compute allowance is exhausted.
+    #
+    # So in the one situation this watch exists for, it reported nothing at all. Neon ran out on 23 Dec
+    # 2026; from then until 29 Dec every run of the Free-tier watch failed at the storage check, while the
+    # number that would have explained it -- CU-hours against the 100 the plan allows -- sat behind an API
+    # that was answering perfectly well the entire time, since billing metrics do not need the database to
+    # be up. The same thing happened on 28 Oct and was not noticed then either.
+    #
+    # Compute now reads FIRST, and a failure anywhere is recorded and stepped over rather than raised. A
+    # partial report is the point: "storage unreadable, compute at 100 of 100" is the sentence that would
+    # have ended both outages in a minute.
+    usages: list[Usage] = []
+    failures: list[str] = []
+
     # Compute is appended only when it could be read, so an unconfigured key leaves the list exactly as it
     # was rather than adding a line that always says 0%.
-    usages = [object_storage_usage(), database_usage()]
-    compute = compute_usage()
-    if compute is not None:
-        usages.append(compute)
+    try:
+        compute = compute_usage()
+        if compute is not None:
+            usages.append(compute)
+    except Exception as exc:  # compute_usage swallows its own errors, but never trust that from here
+        failures.append(f"compute: {str(exc)[:120]}")
+
+    for name, fn in (("object storage", object_storage_usage), ("database", database_usage)):
+        try:
+            usages.append(fn())
+        except Exception as exc:
+            failures.append(f"{name}: {str(exc)[:120]}")
+
+    # Each failure becomes a visible row rather than a silence. cli.py exits non-zero when any row is not
+    # "ok", so an unreadable limit turns the scheduled run red exactly as a full one would -- which is what
+    # the old behaviour achieved by crashing, and what must not be lost by catching the exception.
+    #
+    # frees_by_deleting=False on purpose: retention arms off the largest fraction it is shown, these rows
+    # report 1.0, and deleting documents cannot fix a limit nobody could read.
+    for f in failures:
+        log.error("could not measure %s", f)
+        label, _, detail = f.partition(": ")
+        usages.append(
+            Usage(label.strip().title(), 0.0, 0.0, detail.strip()[:120], frees_by_deleting=False, error=detail.strip())
+        )
     for u in usages:
         log.info("%s - %s", u.human(), u.detail)
     at_risk = [u for u in usages if u.level != "ok"]
@@ -191,8 +243,16 @@ def check(*, notify: bool = True) -> list[Usage]:
     from ..notify import teams
 
     worst = max(at_risk, key=lambda u: u.fraction)
-    headline = "Storage almost full" if worst.level == "critical" else "Storage filling up"
-    subject = f"{headline}: {worst.label}"
+    # An unreadable limit and a full one are both critical and must not share a headline: "Storage almost
+    # full: Database" sends you looking for space to reclaim when the actual message is that nothing could
+    # be read. Unmeasured wins the headline when present, because it is the one you cannot act on blind.
+    unmeasured = [u for u in at_risk if u.error]
+    if unmeasured:
+        headline = "A free-tier limit could not be read"
+        subject = f"{headline}: {', '.join(u.label for u in unmeasured)}"
+    else:
+        headline = "Storage almost full" if worst.level == "critical" else "Storage filling up"
+        subject = f"{headline}: {worst.label}"
     rows = [(u.label, f"{u.human()} - {u.detail}") for u in usages]
 
     sent_teams = teams.send_teams(subject, rows, settings.site_url + "/status", WHY_IT_MATTERS)
