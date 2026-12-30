@@ -14,7 +14,12 @@
  *   the literal below     so a local `next build` produces a correct sitemap rather than one full of
  *                         `undefined`, which is the failure mode that is easy to ship and hard to notice
  */
-const FALLBACK = "https://as-amended.netlify.app";
+// as-amended.online, registered 30 Dec 2026, is where this site lives. The old as-amended.netlify.app
+// address stays reachable but is not canonical, and nothing is lost by moving: robots.txt has been
+// Disallow: / throughout, so nothing was ever indexed under the old name and there is no ranking to carry
+// across. Only reached when neither NEXT_PUBLIC_SITE_URL nor Netlify's own URL is set, which in practice
+// means a local `next build`.
+const FALLBACK = "https://as-amended.online";
 
 function resolve(): string {
   const raw = process.env.NEXT_PUBLIC_SITE_URL || process.env.URL || FALLBACK;

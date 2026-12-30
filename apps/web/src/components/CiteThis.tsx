@@ -17,7 +17,7 @@ import { copyText } from "@/lib/clipboard";
  *   Section 80C, Income-tax Act, 1961 — Deduction in respect of life insurance premia, etc.
  *   Text as on 28 September 2026. Retrieved 10 October 2026.
  *   Official source: https://www.incometaxindia.gov.in/w/section-80c-63
- *   As Amended: https://as-amended.netlify.app/browse/ita-1961/text?p=80C
+ *   As Amended: https://as-amended.online/browse/ita-1961/text?p=80C
  *
  * Two dates, not one, because they answer different questions: "as on" is the regulator's own statement
  * about its consolidation, and "retrieved" is when we read it. A reader checking the note in two years needs
